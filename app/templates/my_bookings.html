@@ -210,7 +210,7 @@
                     <td>
                         {% if booking.booking_status == 'confirmed' %}
                         <button class="cancel-btn" 
-                                onclick="cancelBooking({{ booking,booking_id }})">
+                                onclick="cancelBooking({{ booking.booking_id }})">
                             ✖ Cancel
                         </button>
                         {% else %}

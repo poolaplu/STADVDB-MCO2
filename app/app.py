@@ -7,22 +7,39 @@ from datetime import datetime, timedelta
 
 app = Flask(__name__)
 
-# Database connection pool for better performance
-db_pool = psycopg2.pool.SimpleConnectionPool(
-    1, 20,  # min and max connections
+# Primary database pool (OLTP - Transactional)
+primary_pool = psycopg2.pool.SimpleConnectionPool(
+    1, 20,
     host='postgres-primary',
     database='flight_booking',
     user='admin',
     password='admin123'
 )
 
-def get_db():
-    """Get database connection from pool"""
-    return db_pool.getconn()
+# Reports database pool (OLAP - Analytics)
+reports_pool = psycopg2.pool.SimpleConnectionPool(
+    1, 10,
+    host='postgres-reports',
+    database='flight_reports',
+    user='admin',
+    password='admin123'
+)
 
-def return_db(conn):
-    """Return connection to pool"""
-    db_pool.putconn(conn)
+def get_primary_db():
+    """Get primary database connection for transactions"""
+    return primary_pool.getconn()
+
+def get_reports_db():
+    """Get reports database connection for analytics"""
+    return reports_pool.getconn()
+
+def return_primary_db(conn):
+    """Return primary connection to pool"""
+    primary_pool.putconn(conn)
+
+def return_reports_db(conn):
+    """Return reports connection to pool"""
+    reports_pool.putconn(conn)
 
 # ============================================
 # ROUTE: Home Page - Search Flights
@@ -30,8 +47,8 @@ def return_db(conn):
 
 @app.route('/')
 def index():
-    """Display available flights"""
-    conn = get_db()
+    """Display available flights - REAL-TIME data from primary DB"""
+    conn = get_primary_db()
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             # Get unique routes for dropdown
@@ -67,7 +84,7 @@ def index():
             
         return render_template('index.html', routes=routes, flights=flights)
     finally:
-        return_db(conn)
+        return_primary_db(conn)
 
 # ============================================
 # ROUTE: Book Flight (CRITICAL - Race Condition Prevention)
@@ -75,8 +92,8 @@ def index():
 
 @app.route('/book/<int:instance_id>', methods=['GET', 'POST'])
 def book_flight(instance_id):
-    """Book a flight - handles race conditions with proper locking"""
-    conn = get_db()
+    """Book a flight - TRANSACTIONAL operation on primary DB"""
+    conn = get_primary_db()
     
     if request.method == 'GET':
         # Show booking form
@@ -93,7 +110,7 @@ def book_flight(instance_id):
                 
             return render_template('booking.html', flight=flight, customers=customers)
         finally:
-            return_db(conn)
+            return_primary_db(conn)
     
     else:  # POST - Process booking
         customer_id = request.form.get('customer_id', type=int)
@@ -146,6 +163,16 @@ def book_flight(instance_id):
                 # STEP 3: Commit transaction
                 conn.commit()
                 
+                # STEP 4: Sync to reports database
+                try:
+                    reports_conn = get_reports_db()
+                    with reports_conn.cursor() as reports_cur:
+                        reports_cur.execute("SELECT sync_all_bookings_from_primary()")
+                        reports_conn.commit()
+                    return_reports_db(reports_conn)
+                except Exception as e:
+                    print(f"Reports sync error: {e}")
+                
                 return jsonify({
                     'success': True,
                     'message': 'Booking confirmed!',
@@ -170,7 +197,7 @@ def book_flight(instance_id):
         
         finally:
             conn.autocommit = True
-            return_db(conn)
+            return_primary_db(conn)
 
 # ============================================
 # ROUTE: My Bookings
@@ -178,8 +205,8 @@ def book_flight(instance_id):
 
 @app.route('/my-bookings')
 def my_bookings():
-    """Show all bookings (simplified - no login, show all)"""
-    conn = get_db()
+    """Show all bookings - REAL-TIME data from primary DB"""
+    conn = get_primary_db()
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute("""
@@ -192,7 +219,7 @@ def my_bookings():
         
         return render_template('my_bookings.html', bookings=bookings)
     finally:
-        return_db(conn)
+        return_primary_db(conn)
 
 # ============================================
 # ROUTE: Cancel Booking
@@ -200,8 +227,8 @@ def my_bookings():
 
 @app.route('/cancel/<int:booking_id>', methods=['POST'])
 def cancel_booking(booking_id):
-    """Cancel a booking and restore seat"""
-    conn = get_db()
+    """Cancel a booking - TRANSACTIONAL operation on primary DB"""
+    conn = get_primary_db()
     try:
         conn.autocommit = False
         
@@ -240,6 +267,17 @@ def cancel_booking(booking_id):
             """, (booking['instance_id'],))
             
             conn.commit()
+            
+            # Sync to reports database
+            try:
+                reports_conn = get_reports_db()
+                with reports_conn.cursor() as reports_cur:
+                    reports_cur.execute("SELECT sync_all_bookings_from_primary()")
+                    reports_conn.commit()
+                return_reports_db(reports_conn)
+            except Exception as e:
+                print(f"Reports sync error: {e}")
+            
             return jsonify({'success': True, 'message': 'Booking cancelled successfully'}), 200
             
     except Exception as e:
@@ -248,7 +286,7 @@ def cancel_booking(booking_id):
         return jsonify({'error': 'Failed to cancel booking'}), 500
     finally:
         conn.autocommit = True
-        return_db(conn)
+        return_primary_db(conn)
 
 # ============================================
 # ROUTE: Analytics Dashboard
@@ -256,29 +294,51 @@ def cancel_booking(booking_id):
 
 @app.route('/analytics')
 def analytics():
-    """Display analytics dashboard (will read from reports DB later)"""
-    conn = get_db()
+    """Display analytics dashboard - Historical from reports DB, real-time from primary DB"""
+    reports_conn = get_reports_db()
+    primary_conn = get_primary_db()
     try:
-        with conn.cursor(cursor_factory=RealDictCursor) as cur:
-            # Report 1: Revenue by Airline
-            cur.execute("""
+        # Historical analytics from reports DB
+        with reports_conn.cursor(cursor_factory=RealDictCursor) as reports_cur:
+            reports_cur.execute("""
                 SELECT 
-                    a.airline_name,
-                    COUNT(b.booking_id) AS total_bookings,
-                    SUM(b.booking_price) AS total_revenue,
-                    AVG(b.booking_price) AS avg_price
-                FROM bookings b
-                JOIN flight_instances fi ON b.instance_id = fi.instance_id
-                JOIN flights f ON fi.flight_id = f.flight_id
-                JOIN airlines a ON f.airline_id = a.airline_id
-                WHERE b.booking_status = 'confirmed'
-                GROUP BY a.airline_id, a.airline_name
+                    airline_name,
+                    COUNT(*) AS total_bookings,
+                    SUM(revenue) AS total_revenue,
+                    AVG(booking_price) AS avg_price
+                FROM fact_bookings
+                WHERE NOT is_cancelled
+                GROUP BY airline_name
                 ORDER BY total_revenue DESC
             """)
-            revenue_by_airline = cur.fetchall()
+            revenue_by_airline = reports_cur.fetchall()
             
-            # Report 2: Seat Occupancy Rate
-            cur.execute("""
+            reports_cur.execute("""
+                SELECT 
+                    AVG(days_before_departure) AS avg_lead_time,
+                    MIN(days_before_departure) AS min_lead_time,
+                    MAX(days_before_departure) AS max_lead_time
+                FROM fact_bookings
+                WHERE NOT is_cancelled AND days_before_departure IS NOT NULL
+            """)
+            lead_time = reports_cur.fetchone() or {'avg_lead_time': 0, 'min_lead_time': 0, 'max_lead_time': 0}
+            
+            reports_cur.execute("""
+                SELECT 
+                    origin_city,
+                    destination_city,
+                    COUNT(*) AS booking_count
+                FROM fact_bookings
+                WHERE NOT is_cancelled
+                GROUP BY origin_city, destination_city
+                ORDER BY booking_count DESC
+                LIMIT 10
+            """)
+            popular_routes = reports_cur.fetchall()
+        
+        # Real-time occupancy from primary DB
+        with primary_conn.cursor(cursor_factory=RealDictCursor) as primary_cur:
+            primary_cur.execute("""
                 SELECT 
                     ROUND(
                         (SUM(f.total_seats - fi.available_seats) * 100.0 / SUM(f.total_seats))::NUMERIC, 
@@ -288,44 +348,16 @@ def analytics():
                 JOIN flights f ON fi.flight_id = f.flight_id
                 WHERE fi.flight_date >= CURRENT_DATE
             """)
-            occupancy = cur.fetchone()
-            
-            # Report 3: Booking Lead Time Analysis
-            cur.execute("""
-                SELECT 
-                    AVG(days_before_departure) AS avg_lead_time,
-                    MIN(days_before_departure) AS min_lead_time,
-                    MAX(days_before_departure) AS max_lead_time
-                FROM bookings
-                WHERE booking_status = 'confirmed'
-                  AND days_before_departure IS NOT NULL
-            """)
-            lead_time = cur.fetchone()
-            
-            # Report 4: Popular Routes
-            cur.execute("""
-                SELECT 
-                    r.origin_city,
-                    r.destination_city,
-                    COUNT(b.booking_id) AS booking_count
-                FROM bookings b
-                JOIN flight_instances fi ON b.instance_id = fi.instance_id
-                JOIN flights f ON fi.flight_id = f.flight_id
-                JOIN routes r ON f.route_id = r.route_id
-                WHERE b.booking_status = 'confirmed'
-                GROUP BY r.route_id, r.origin_city, r.destination_city
-                ORDER BY booking_count DESC
-                LIMIT 10
-            """)
-            popular_routes = cur.fetchall()
+            occupancy_result = primary_cur.fetchone() or {'occupancy_rate': 0}
         
         return render_template('analytics.html',
                              revenue=revenue_by_airline,
-                             occupancy=occupancy,
+                             occupancy=occupancy_result,
                              lead_time=lead_time,
                              routes=popular_routes)
     finally:
-        return_db(conn)
+        return_reports_db(reports_conn)
+        return_primary_db(primary_conn)
 
 # ============================================
 # API ENDPOINTS FOR TESTING
@@ -335,18 +367,18 @@ def analytics():
 def health_check():
     """Health check endpoint"""
     try:
-        conn = get_db()
+        conn = get_primary_db()
         with conn.cursor() as cur:
             cur.execute("SELECT 1")
-        return_db(conn)
+        return_primary_db(conn)
         return jsonify({'status': 'healthy', 'database': 'connected'}), 200
     except Exception as e:
         return jsonify({'status': 'unhealthy', 'error': str(e)}), 500
 
 @app.route('/api/stats')
 def stats():
-    """Quick statistics for monitoring"""
-    conn = get_db()
+    """Quick statistics - REAL-TIME from primary DB"""
+    conn = get_primary_db()
     try:
         with conn.cursor(cursor_factory=RealDictCursor) as cur:
             cur.execute("""
@@ -358,7 +390,7 @@ def stats():
             stats = cur.fetchone()
         return jsonify(stats), 200
     finally:
-        return_db(conn)
+        return_primary_db(conn)
 
 # ============================================
 # MAIN

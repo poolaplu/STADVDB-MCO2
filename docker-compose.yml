@@ -16,6 +16,7 @@ services:
       - primary-data:/var/lib/postgresql/data
       - ./database/schemas/primary-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
       - ./database/init/seed-data.sql:/docker-entrypoint-initdb.d/02-seed.sql
+      - ./database/init/setup-replication.sql:/docker-entrypoint-initdb.d/03-setup-replication.sql
       - ./wal_archive:/var/lib/postgresql/wal_archive
     networks:
       - flight-network
@@ -27,6 +28,8 @@ services:
       -c hot_standby=on
       -c archive_mode=on
       -c archive_command='test ! -f /var/lib/postgresql/wal_archive/%f && cp %p /var/lib/postgresql/wal_archive/%f'
+      -c listen_addresses='*'
+      -c hba_file=/var/lib/postgresql/data/pg_hba.conf
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U admin -d flight_booking"]
       interval: 10s
@@ -51,19 +54,18 @@ services:
     networks:
       - flight-network
     command: >
-      bash -c "
-      echo 'Waiting for primary database...';
+      bash -c '
+      echo "Waiting for primary database...";
       until pg_isready -h postgres-primary -U admin -d flight_booking; do sleep 2; done;
-      echo 'Setting up streaming replication...';
+      echo "Setting up streaming replication...";
       rm -rf /var/lib/postgresql/data/pgdata/*;
       PGPASSWORD=admin123 pg_basebackup -h postgres-primary -D /var/lib/postgresql/data/pgdata -U admin -v -P -X stream;
       touch /var/lib/postgresql/data/pgdata/standby.signal;
-      cat > /var/lib/postgresql/data/pgdata/postgresql.auto.conf <<EOF
-      primary_conninfo = 'host=postgres-primary port=5432 user=admin password=admin123'
-      hot_standby = on
-      EOF
-            postgres -D /var/lib/postgresql/data/pgdata
-            "
+      echo "primary_conninfo = \"host=postgres-primary port=5432 user=admin password=admin123\"" > /var/lib/postgresql/data/pgdata/postgresql.auto.conf;
+      echo "hot_standby = on" >> /var/lib/postgresql/data/pgdata/postgresql.auto.conf;
+      chown -R postgres:postgres /var/lib/postgresql/data/pgdata;
+      su postgres -c "postgres -D /var/lib/postgresql/data/pgdata"
+      '
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U admin"]
       interval: 10s
