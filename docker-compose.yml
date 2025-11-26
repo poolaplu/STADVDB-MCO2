@@ -1,0 +1,140 @@
+version: '3.8'
+
+services:
+  # Primary PostgreSQL Database (OLTP)
+  postgres-primary:
+    image: postgres:15-alpine
+    container_name: flight-db-primary
+    environment:
+      POSTGRES_DB: flight_booking
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin123
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "5432:5432"
+    volumes:
+      - primary-data:/var/lib/postgresql/data
+      - ./database/schemas/primary-schema.sql:/docker-entrypoint-initdb.d/01-schema.sql
+      - ./database/init/seed-data.sql:/docker-entrypoint-initdb.d/02-seed.sql
+      - ./wal_archive:/var/lib/postgresql/wal_archive
+    networks:
+      - flight-network
+    command: >
+      postgres
+      -c wal_level=replica
+      -c max_wal_senders=10
+      -c max_replication_slots=10
+      -c hot_standby=on
+      -c archive_mode=on
+      -c archive_command='test ! -f /var/lib/postgresql/wal_archive/%f && cp %p /var/lib/postgresql/wal_archive/%f'
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d flight_booking"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # HOT BACKUP DATABASE 
+  postgres-backup:
+    image: postgres:15-alpine
+    container_name: flight-db-backup
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin123
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "5433:5432"
+    volumes:
+      - backup-data:/var/lib/postgresql/data
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+    networks:
+      - flight-network
+    command: >
+      bash -c "
+      echo 'Waiting for primary database...';
+      until pg_isready -h postgres-primary -U admin -d flight_booking; do sleep 2; done;
+      echo 'Setting up streaming replication...';
+      rm -rf /var/lib/postgresql/data/pgdata/*;
+      PGPASSWORD=admin123 pg_basebackup -h postgres-primary -D /var/lib/postgresql/data/pgdata -U admin -v -P -X stream;
+      touch /var/lib/postgresql/data/pgdata/standby.signal;
+      cat > /var/lib/postgresql/data/pgdata/postgresql.auto.conf <<EOF
+      primary_conninfo = 'host=postgres-primary port=5432 user=admin password=admin123'
+      hot_standby = on
+      EOF
+            postgres -D /var/lib/postgresql/data/pgdata
+            "
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # REPORTS DATABASE (Analytics - OLAP)
+  postgres-reports:
+    image: postgres:15-alpine
+    container_name: flight-db-reports
+    environment:
+      POSTGRES_DB: flight_reports
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: admin123
+    ports:
+      - "5434:5432"
+    volumes:
+      - reports-data:/var/lib/postgresql/data
+      - ./database/schemas/reports-schema.sql:/docker-entrypoint-initdb.d/01-reports-schema.sql
+      - ./database/init/setup-logical-replication.sql:/docker-entrypoint-initdb.d/02-logical-replication.sql
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+    networks:
+      - flight-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d flight_reports"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # Flask Web Application
+  web-app:
+    build: ./app
+    container_name: flight-web-app
+    environment:
+      PRIMARY_DB_URL: postgresql://admin:admin123@postgres-primary:5432/flight_booking
+      REPORTS_DB_URL: postgresql://admin:admin123@postgres-reports:5432/flight_reports
+      FLASK_ENV: development
+    ports:
+      - "5000:5000"
+    depends_on:
+      postgres-primary:
+        condition: service_healthy
+    networks:
+      - flight-network
+    volumes:
+      - ./app:/app
+
+  # LOAD TESTING (JMeter)
+  jmeter:
+    image: justb4/jmeter:5.5
+    container_name: flight-load-tester
+    networks:
+      - flight-network
+    volumes:
+      - ./plans:/plans
+      - ./reports:/reports
+      - ./logs:/logs
+    depends_on:
+      - web-app
+    entrypoint: ["tail", "-f", "/dev/null"]
+
+volumes:
+  primary-data:
+    driver: local
+  backup-data:
+    driver: local
+  reports-data:
+    driver: local
+
+networks:
+  flight-network:
+    driver: bridge

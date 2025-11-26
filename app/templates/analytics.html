@@ -1,0 +1,397 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Analytics Dashboard - Flight Booking System</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f5f5f5;
+            padding: 20px;
+        }
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 30px;
+            border-bottom: 3px solid #17a2b8;
+            padding-bottom: 10px;
+        }
+        h2 {
+            color: #555;
+            margin-top: 30px;
+            margin-bottom: 15px;
+            padding-bottom: 8px;
+            border-bottom: 2px solid #ddd;
+        }
+        nav {
+            margin-bottom: 20px;
+            padding: 10px;
+            background: #007bff;
+            border-radius: 5px;
+        }
+        nav a {
+            color: white;
+            text-decoration: none;
+            margin-right: 20px;
+            font-weight: bold;
+        }
+        nav a:hover {
+            text-decoration: underline;
+        }
+        .metrics-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+            gap: 20px;
+            margin-bottom: 40px;
+        }
+        .metric-card {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            padding: 25px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+        .metric-card.green {
+            background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+        }
+        .metric-card.orange {
+            background: linear-gradient(135deg, #ee9ca7 0%, #ffdde1 100%);
+        }
+        .metric-card.blue {
+            background: linear-gradient(135deg, #2193b0 0%, #6dd5ed 100%);
+        }
+        .metric-label {
+            font-size: 14px;
+            opacity: 0.9;
+            margin-bottom: 10px;
+        }
+        .metric-value {
+            font-size: 36px;
+            font-weight: bold;
+            margin-bottom: 5px;
+        }
+        .metric-subtitle {
+            font-size: 12px;
+            opacity: 0.8;
+        }
+        table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 20px;
+            background: white;
+        }
+        th, td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+        th {
+            background: #17a2b8;
+            color: white;
+            font-weight: bold;
+        }
+        tr:hover {
+            background: #f8f9fa;
+        }
+        .revenue {
+            color: #28a745;
+            font-weight: bold;
+        }
+        .chart-placeholder {
+            background: #f8f9fa;
+            border: 2px dashed #ddd;
+            border-radius: 8px;
+            padding: 40px;
+            text-align: center;
+            color: #666;
+            margin: 20px 0;
+        }
+        .section {
+            background: #fff;
+            padding: 25px;
+            border-radius: 8px;
+            margin-bottom: 30px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+        .badge {
+            display: inline-block;
+            padding: 4px 12px;
+            border-radius: 12px;
+            font-size: 12px;
+            font-weight: bold;
+        }
+        .badge-success {
+            background: #d4edda;
+            color: #155724;
+        }
+        .badge-info {
+            background: #d1ecf1;
+            color: #0c5460;
+        }
+        .note {
+            background: #fff3cd;
+            border-left: 4px solid #ffc107;
+            padding: 15px;
+            margin: 20px 0;
+            border-radius: 4px;
+        }
+        .note strong {
+            color: #856404;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <nav>
+            <a href="/">🏠 Home</a>
+            <a href="/my-bookings">📋 My Bookings</a>
+            <a href="/analytics">📊 Analytics</a>
+            <a href="/api/stats">🔧 API Stats</a>
+        </nav>
+
+        <h1>📊 Analytics Dashboard</h1>
+
+        <div class="note">
+            <strong>ℹ️ Note:</strong> Currently reading from Primary DB. 
+            In Phase 2.3, this will read from the dedicated Reports & Visualizations database for better performance.
+        </div>
+
+        <!-- Key Metrics -->
+        <div class="metrics-grid">
+            <div class="metric-card green">
+                <div class="metric-label">📈 Total Bookings</div>
+                <div class="metric-value">
+                    {% if revenue %}
+                        {{ revenue | sum(attribute='total_bookings') | int }}
+                    {% else %}
+                        0
+                    {% endif %}
+                </div>
+                <div class="metric-subtitle">Confirmed reservations</div>
+            </div>
+
+            <div class="metric-card blue">
+                <div class="metric-label">💰 Total Revenue</div>
+                <div class="metric-value">
+                    {% if revenue %}
+                        ₹{{ "%.0f"|format(revenue | sum(attribute='total_revenue')) }}
+                    {% else %}
+                        ₹0
+                    {% endif %}
+                </div>
+                <div class="metric-subtitle">From all airlines</div>
+            </div>
+
+            <div class="metric-card orange">
+                <div class="metric-label">🪑 Seat Occupancy</div>
+                <div class="metric-value">
+                    {% if occupancy and occupancy.occupancy_rate %}
+                        {{ "%.1f"|format(occupancy.occupancy_rate) }}%
+                    {% else %}
+                        0%
+                    {% endif %}
+                </div>
+                <div class="metric-subtitle">Average fill rate</div>
+            </div>
+
+            <div class="metric-card">
+                <div class="metric-label">📅 Avg Booking Lead</div>
+                <div class="metric-value">
+                    {% if lead_time and lead_time.avg_lead_time %}
+                        {{ "%.1f"|format(lead_time.avg_lead_time) }}
+                    {% else %}
+                        0
+                    {% endif %}
+                </div>
+                <div class="metric-subtitle">Days before departure</div>
+            </div>
+        </div>
+
+        <!-- Report 1: Revenue by Airline -->
+        <div class="section">
+            <h2>💼 Report 1: Revenue by Airline</h2>
+            <p style="color: #666; margin-bottom: 15px;">
+                Total bookings and revenue generated per airline
+            </p>
+
+            {% if revenue %}
+            <table>
+                <thead>
+                    <tr>
+                        <th>Rank</th>
+                        <th>Airline</th>
+                        <th>Total Bookings</th>
+                        <th>Total Revenue</th>
+                        <th>Average Price</th>
+                        <th>Market Share</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% set total_revenue = revenue | sum(attribute='total_revenue') %}
+                    {% for airline in revenue %}
+                    <tr>
+                        <td><strong>#{{ loop.index }}</strong></td>
+                        <td><strong>{{ airline.airline_name }}</strong></td>
+                        <td>{{ airline.total_bookings }}</td>
+                        <td><span class="revenue">₹{{ "%.2f"|format(airline.total_revenue) }}</span></td>
+                        <td>₹{{ "%.2f"|format(airline.avg_price) }}</td>
+                        <td>
+                            <span class="badge badge-info">
+                                {{ "%.1f"|format((airline.total_revenue / total_revenue * 100)) }}%
+                            </span>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p style="color: #999; text-align: center; padding: 40px;">No revenue data available</p>
+            {% endif %}
+        </div>
+
+        <!-- Report 2: Booking Lead Time Analysis -->
+        <div class="section">
+            <h2>📅 Report 2: Booking Lead Time Analysis</h2>
+            <p style="color: #666; margin-bottom: 15px;">
+                How far in advance do customers book their flights?
+            </p>
+
+            {% if lead_time %}
+            <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 20px; margin-top: 20px;">
+                <div style="background: #f8f9fa; padding: 20px; border-radius: 8px; text-align: center;">
+                    <div style="color: #666; font-size: 14px; margin-bottom: 8px;">Average Lead Time</div>
+                    <div style="font-size: 32px; font-weight: bold; color: #17a2b8;">
+                        {{ "%.1f"|format(lead_time.avg_lead_time or 0) }} days
+                    </div>
+                </div>
+                
+                <div style="background: #f8f9fa; padding: 20px; border-radius: 8px; text-align: center;">
+                    <div style="color: #666; font-size: 14px; margin-bottom: 8px;">Earliest Booking</div>
+                    <div style="font-size: 32px; font-weight: bold; color: #28a745;">
+                        {{ lead_time.max_lead_time or 0 }} days
+                    </div>
+                </div>
+                
+                <div style="background: #f8f9fa; padding: 20px; border-radius: 8px; text-align: center;">
+                    <div style="color: #666; font-size: 14px; margin-bottom: 8px;">Latest Booking</div>
+                    <div style="font-size: 32px; font-weight: bold; color: #dc3545;">
+                        {{ lead_time.min_lead_time or 0 }} days
+                    </div>
+                </div>
+            </div>
+
+            <div class="chart-placeholder" style="margin-top: 30px;">
+                📊 Chart: Booking Distribution by Days Before Departure<br>
+                <small>(Chart visualization would go here using Chart.js or similar)</small>
+            </div>
+            {% else %}
+            <p style="color: #999; text-align: center; padding: 40px;">No lead time data available</p>
+            {% endif %}
+        </div>
+
+        <!-- Report 3: Popular Routes -->
+        <div class="section">
+            <h2>🛫 Report 3: Most Popular Routes</h2>
+            <p style="color: #666; margin-bottom: 15px;">
+                Top 10 routes by number of bookings
+            </p>
+
+            {% if routes %}
+            <table>
+                <thead>
+                    <tr>
+                        <th>Rank</th>
+                        <th>Origin</th>
+                        <th>Destination</th>
+                        <th>Total Bookings</th>
+                        <th>Popularity</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% set max_bookings = routes[0].booking_count if routes else 1 %}
+                    {% for route in routes %}
+                    <tr>
+                        <td><strong>#{{ loop.index }}</strong></td>
+                        <td>{{ route.origin_city }}</td>
+                        <td>{{ route.destination_city }}</td>
+                        <td><strong>{{ route.booking_count }}</strong></td>
+                        <td>
+                            <div style="background: #e9ecef; width: 100%; height: 20px; border-radius: 10px; overflow: hidden;">
+                                <div style="background: linear-gradient(90deg, #11998e, #38ef7d); 
+                                            width: {{ (route.booking_count / max_bookings * 100) }}%; 
+                                            height: 100%;"></div>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <p style="color: #999; text-align: center; padding: 40px;">No route data available</p>
+            {% endif %}
+        </div>
+
+        <!-- Report 4: Seat Occupancy Details -->
+        <div class="section">
+            <h2>🪑 Report 4: Seat Occupancy Analysis</h2>
+            <p style="color: #666; margin-bottom: 15px;">
+                Overall fleet utilization and seat fill rates
+            </p>
+
+            {% if occupancy %}
+            <div style="display: flex; align-items: center; justify-content: center; padding: 40px;">
+                <div style="text-align: center;">
+                    <div style="font-size: 72px; font-weight: bold; 
+                                {% if occupancy.occupancy_rate > 80 %}color: #28a745;
+                                {% elif occupancy.occupancy_rate > 60 %}color: #ffc107;
+                                {% else %}color: #dc3545;{% endif %}">
+                        {{ "%.1f"|format(occupancy.occupancy_rate) }}%
+                    </div>
+                    <div style="color: #666; font-size: 18px; margin-top: 10px;">
+                        Average Seat Occupancy Rate
+                    </div>
+                    <div style="margin-top: 20px;">
+                        {% if occupancy.occupancy_rate > 80 %}
+                        <span class="badge badge-success">🔥 Excellent Performance</span>
+                        {% elif occupancy.occupancy_rate > 60 %}
+                        <span class="badge badge-info">✓ Good Performance</span>
+                        {% else %}
+                        <span class="badge" style="background: #f8d7da; color: #721c24;">⚠️ Low Occupancy</span>
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+
+            <div class="chart-placeholder">
+                📊 Chart: Occupancy Rate by Airline<br>
+                <small>(Chart visualization would go here)</small>
+            </div>
+            {% else %}
+            <p style="color: #999; text-align: center; padding: 40px;">No occupancy data available</p>
+            {% endif %}
+        </div>
+
+        <!-- Footer Note -->
+        <div style="margin-top: 40px; padding-top: 20px; border-top: 2px solid #ddd; text-align: center; color: #666;">
+            <p><strong>📊 Analytics Dashboard v1.0</strong></p>
+            <p style="margin-top: 10px; font-size: 14px;">
+                Data refreshed in real-time from primary database.<br>
+                Phase 2: Will migrate to dedicated Reports & Visualizations DB with logical replication.
+            </p>
+        </div>
+    </div>
+</body>
+</html>

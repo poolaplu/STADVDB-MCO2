@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Book Flight - {{ flight.flight_number }}</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f5f5f5;
+            padding: 20px;
+        }
+        .container {
+            max-width: 800px;
+            margin: 0 auto;
+            background: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+            border-bottom: 3px solid #28a745;
+            padding-bottom: 10px;
+        }
+        nav {
+            margin-bottom: 20px;
+            padding: 10px;
+            background: #007bff;
+            border-radius: 5px;
+        }
+        nav a {
+            color: white;
+            text-decoration: none;
+            margin-right: 20px;
+            font-weight: bold;
+        }
+        nav a:hover {
+            text-decoration: underline;
+        }
+        .flight-details {
+            background: #f8f9fa;
+            padding: 20px;
+            border-radius: 5px;
+            margin-bottom: 30px;
+            border-left: 4px solid #28a745;
+        }
+        .detail-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 10px 0;
+            border-bottom: 1px solid #ddd;
+        }
+        .detail-row:last-child {
+            border-bottom: none;
+        }
+        .detail-label {
+            font-weight: bold;
+            color: #555;
+        }
+        .detail-value {
+            color: #333;
+        }
+        .price-highlight {
+            font-size: 24px;
+            color: #28a745;
+            font-weight: bold;
+        }
+        .form-group {
+            margin-bottom: 20px;
+        }
+        label {
+            display: block;
+            margin-bottom: 8px;
+            font-weight: bold;
+            color: #555;
+        }
+        select, input {
+            width: 100%;
+            padding: 12px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            font-size: 14px;
+        }
+        .btn-group {
+            display: flex;
+            gap: 10px;
+            margin-top: 30px;
+        }
+        button {
+            flex: 1;
+            padding: 15px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            font-weight: bold;
+        }
+        .btn-primary {
+            background: #28a745;
+            color: white;
+        }
+        .btn-primary:hover {
+            background: #218838;
+        }
+        .btn-secondary {
+            background: #6c757d;
+            color: white;
+        }
+        .btn-secondary:hover {
+            background: #5a6268;
+        }
+        .alert {
+            padding: 15px;
+            margin-bottom: 20px;
+            border-radius: 4px;
+        }
+        .alert-success {
+            background: #d4edda;
+            border: 1px solid #c3e6cb;
+            color: #155724;
+        }
+        .alert-error {
+            background: #f8d7da;
+            border: 1px solid #f5c6cb;
+            color: #721c24;
+        }
+        .alert-info {
+            background: #d1ecf1;
+            border: 1px solid #bee5eb;
+            color: #0c5460;
+        }
+        #message {
+            display: none;
+        }
+        .loading {
+            display: none;
+            text-align: center;
+            padding: 20px;
+        }
+        .spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #28a745;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <nav>
+            <a href="/">🏠 Home</a>
+            <a href="/my-bookings">📋 My Bookings</a>
+            <a href="/analytics">📊 Analytics</a>
+        </nav>
+
+        <h1>✈️ Book Flight {{ flight.flight_number }}</h1>
+
+        <div id="message"></div>
+
+        <div class="flight-details">
+            <h2 style="margin-bottom: 15px; color: #333;">Flight Details</h2>
+            
+            <div class="detail-row">
+                <span class="detail-label">✈️ Flight:</span>
+                <span class="detail-value">{{ flight.flight_number }}</span>
+            </div>
+            
+            <div class="detail-row">
+                <span class="detail-label">🏢 Airline:</span>
+                <span class="detail-value">{{ flight.airline_name }}</span>
+            </div>
+            
+            <div class="detail-row">
+                <span class="detail-label">📍 Route:</span>
+                <span class="detail-value">{{ flight.origin_city }} → {{ flight.destination_city }}</span>
+            </div>
+            
+            <div class="detail-row">
+                <span class="detail-label">📅 Date:</span>
+                <span class="detail-value">{{ flight.flight_date }}</span>
+            </div>
+            
+            <div class="detail-row">
+                <span class="detail-label">🕐 Departure:</span>
+                <span class="detail-value">{{ flight.departure_time }}</span>
+            </div>
+            
+            <div class="detail-row">
+                <span class="detail-label">🕐 Arrival:</span>
+                <span class="detail-value">{{ flight.arrival_time }}</span>
+            </div>
+            
+            <div class="detail-row">
+                <span class="detail-label">💺 Class:</span>
+                <span class="detail-value">{{ flight.flight_class }}</span>
+            </div>
+            
+            <div class="detail-row">
+                <span class="detail-label">🪑 Seats Available:</span>
+                <span class="detail-value" style="color: #28a745; font-weight: bold;">
+                    {{ flight.available_seats }} seats
+                </span>
+            </div>
+            
+            <div class="detail-row">
+                <span class="detail-label">💰 Price:</span>
+                <span class="price-highlight">₹{{ "%.2f"|format(flight.current_price) }}</span>
+            </div>
+        </div>
+
+        <form id="bookingForm">
+            <h2 style="margin-bottom: 15px; color: #333;">Passenger Information</h2>
+            
+            <div class="form-group">
+                <label for="customer_id">Select Passenger: *</label>
+                <select name="customer_id" id="customer_id" required>
+                    <option value="">-- Choose a passenger --</option>
+                    {% for customer in customers %}
+                    <option value="{{ customer.customer_id }}">
+                        {{ customer.full_name }} ({{ customer.email }})
+                    </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="seat_number">Seat Number (optional):</label>
+                <input type="text" name="seat_number" id="seat_number" 
+                       placeholder="e.g., 12A (leave blank for auto-assignment)"
+                       pattern="[0-9]{1,2}[A-F]" maxlength="3">
+                <small style="color: #666; display: block; margin-top: 5px;">
+                    Format: Row number (1-30) + Letter (A-F). Example: 12A, 5C
+                </small>
+            </div>
+
+            <div class="alert alert-info">
+                <strong>ℹ️ Note:</strong> Payment will be processed as ₹{{ "%.2f"|format(flight.current_price) }}. 
+                This is a demo system - no actual payment required.
+            </div>
+
+            <div class="btn-group">
+                <button type="button" class="btn-secondary" onclick="window.location.href='/'">
+                    ← Cancel
+                </button>
+                <button type="submit" class="btn-primary">
+                    ✅ Confirm Booking
+                </button>
+            </div>
+        </form>
+
+        <div class="loading" id="loading">
+            <div class="spinner"></div>
+            <p style="margin-top: 10px; color: #666;">Processing your booking...</p>
+        </div>
+    </div>
+
+    <script>
+        document.getElementById('bookingForm').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const messageDiv = document.getElementById('message');
+            const loadingDiv = document.getElementById('loading');
+            const form = e.target;
+            
+            // Show loading
+            loadingDiv.style.display = 'block';
+            form.style.display = 'none';
+            messageDiv.style.display = 'none';
+            
+            // Get form data
+            const formData = new FormData(form);
+            
+            try {
+                const response = await fetch('/book/{{ flight.instance_id }}', {
+                    method: 'POST',
+                    body: formData
+                });
+                
+                const result = await response.json();
+                
+                // Hide loading
+                loadingDiv.style.display = 'none';
+                
+                if (response.ok) {
+                    // Success
+                    messageDiv.className = 'alert alert-success';
+                    messageDiv.innerHTML = `
+                        <strong>✅ ${result.message}</strong><br>
+                        Booking ID: #${result.booking_id}<br>
+                        Seats Remaining: ${result.seats_remaining}<br><br>
+                        <a href="/my-bookings" style="color: #155724; font-weight: bold;">
+                            View My Bookings →
+                        </a>
+                    `;
+                    messageDiv.style.display = 'block';
+                } else {
+                    // Error
+                    messageDiv.className = 'alert alert-error';
+                    messageDiv.innerHTML = `<strong>❌ Booking Failed:</strong> ${result.error}`;
+                    messageDiv.style.display = 'block';
+                    form.style.display = 'block';
+                }
+            } catch (error) {
+                // Network error
+                loadingDiv.style.display = 'none';
+                messageDiv.className = 'alert alert-error';
+                messageDiv.innerHTML = '<strong>❌ Error:</strong> Network error. Please try again.';
+                messageDiv.style.display = 'block';
+                form.style.display = 'block';
+            }
+        });
+    </script>
+</body>
+</html>
